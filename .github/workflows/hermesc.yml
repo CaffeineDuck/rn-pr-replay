@@ -1,0 +1,40 @@
+# A native arm64 Hermes compiler, from Hermes's own source at the tag the app's React Native uses. npm ships only an x86-64 one
+# for Linux, which runs under qemu here. The job proves that both write the same bytecode, then keeps the native one.
+name: hermesc
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        default: 260318099.0.5
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    env:
+      V: ${{ inputs.version }}
+    steps:
+      - name: Build
+        run: |
+          s=$SECONDS
+          sudo apt-get update -qq; sudo apt-get install -y -qq cmake ninja-build libicu-dev python3 qemu-user-static > /dev/null 2>&1
+          git clone -q --depth 1 --branch "hermes-v$V" https://github.com/facebook/hermes "$RUNNER_TEMP/hermes"
+          cmake -S "$RUNNER_TEMP/hermes" -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release > "$RUNNER_TEMP/cmake.log" 2>&1 || { tail -30 "$RUNNER_TEMP/cmake.log"; exit 1; }
+          cmake --build "$RUNNER_TEMP/build" --target hermesc > "$RUNNER_TEMP/build.log" 2>&1 || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+          echo "built in $((SECONDS-s)) s"
+          find "$RUNNER_TEMP/build" -name hermesc -type f -perm -u+x -exec cp {} "$RUNNER_TEMP/hermesc" \;
+          strip "$RUNNER_TEMP/hermesc"; ls -l "$RUNNER_TEMP/hermesc"; ldd "$RUNNER_TEMP/hermesc"
+      - name: The same bytecode as npm's compiler
+        run: |
+          cd "$RUNNER_TEMP"; mkdir npm && curl -sfL "https://registry.npmjs.org/hermes-compiler/-/hermes-compiler-$V.tgz" | tar -xz -C npm
+          node -e 'let s="";for(let i=0;i<60000;i++)s+=`function f${i}(a,b){const c=[a,b,"t${i}"];return c.map((x)=>x+${i}*1.5).filter(Boolean).join("${i}")+(b?.k??`+"`q${a}`"+`)}\n`;process.stdout.write(s+"print(f1(1,{k:2}))")' > big.js; ls -l big.js
+          s=$(date +%s); ./hermesc -O -emit-binary -w -out native.hbc big.js; e=$(date +%s); echo "native $((e-s)) s"
+          s=$(date +%s); qemu-x86_64-static npm/package/hermesc/linux64-bin/hermesc -O -emit-binary -w -out npm.hbc big.js; e=$(date +%s); echo "under qemu $((e-s)) s"
+          cmp native.hbc npm.hbc && echo "same bytecode"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$RUNNER_TEMP/hermes/LICENSE" "$RUNNER_TEMP/LICENSE"; tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/hermesc.tgz" hermesc LICENSE
+          gh release view "hermesc-$V" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create "hermesc-$V" -R "$GITHUB_REPOSITORY" --title "hermesc-$V" --notes "The Hermes compiler for arm64 Linux, built from the tag of the same name. MIT licence in the archive."
+          gh release upload "hermesc-$V" "$RUNNER_TEMP/hermesc.tgz" -R "$GITHUB_REPOSITORY" --clobber
