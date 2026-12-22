@@ -1,0 +1,91 @@
+# Replays merged changes of a public React Native app through Frostline's pull request preview: each one's base and head on a
+# hosted Arm64 Linux runner, no Mac. replays.json is the list (SELECTION.md says how it was chosen). No secrets.
+name: replay
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Replay ids, separated by spaces (default all)
+        default: ''
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      replays: ${{ steps.list.outputs.replays }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: list
+        env:
+          ONLY: ${{ inputs.only }}
+        run: echo "replays=$(jq -c --arg only "$ONLY" '($only | split(" ") | map(select(. != ""))) as $o | map(select(($o | length) == 0 or (.id | IN($o[]))))' replays.json)" >> "$GITHUB_OUTPUT"
+  replay:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        replay: ${{ fromJSON(needs.plan.outputs.replays) }}
+    name: ${{ matrix.replay.id }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    env:
+      SHELL_TAG: shell-e7fde459877f5c3c8406e9872682076a9f609279
+      # the app's own test mode: its sign-in shortcuts, and the backend at http://localhost:3000
+      EXPO_PUBLIC_ENV: e2e
+      RN_SRC_EXT: e2e.ts,e2e.tsx
+      EXPO_NO_TELEMETRY: 1
+      # flags and analytics stay on this runner (fixture/flags.mjs)
+      EXPO_PUBLIC_METRICS_API_HOST: http://localhost:3100
+      EXPO_PUBLIC_GROWTHBOOK_API_HOST: http://localhost:3100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: bluesky-social/social-app, ref: "${{ matrix.replay.base }}", path: base, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: bluesky-social/social-app, ref: "${{ matrix.replay.head }}", path: head, persist-credentials: false }
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version-file: head/.nvmrc }
+      - name: Install both commits' JavaScript dependencies
+        run: |
+          s=$SECONDS
+          for side in base head; do (cd $side && pnpm install --frozen-lockfile > "$RUNNER_TEMP/install-$side.log" 2>&1 && pnpm intl:compile >> "$RUNNER_TEMP/install-$side.log" 2>&1) || { tail -30 "$RUNNER_TEMP/install-$side.log"; exit 1; }; done
+          pnpm --dir head/dev-env install --frozen-lockfile > /dev/null
+          echo "dependencies, both commits: $((SECONDS-s)) s"
+      - name: Start the app's mock server and the flag server
+        run: |
+          s=$SECONDS
+          (pnpm --dir head/dev-env start > "$RUNNER_TEMP/mock.log" 2>&1 &)
+          (node fixture/flags.mjs 3100 base/src/analytics/features/types.ts head/src/analytics/features/types.ts > "$RUNNER_TEMP/flags.log" 2>&1 &)
+          timeout 180 bash -c 'until curl -sf http://localhost:1986 > /dev/null && curl -sf http://localhost:3100/seen > /dev/null; do sleep 0.5; done'
+          echo "servers up in $((SECONDS-s)) s"; cat "$RUNNER_TEMP/flags.log"
+      - name: Get the React Native shell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$SHELL_TAG" -R "$GITHUB_REPOSITORY" -p shell.tgz -D "$RUNNER_TEMP/shell"
+          tar -xzf "$RUNNER_TEMP/shell/shell.tgz" -C "$RUNNER_TEMP/shell"
+      - uses: crowd-volt/frostline/preview@3e630e36356881ad9bc9333f23ddffcc0fa0b5fa # feat/real-pr-replay
+        id: preview
+        with:
+          version: v0.2.0
+          rn-shell: ${{ runner.temp }}/shell/Bluesky.app
+          rn-entry-file: index.ts
+          base-project: base
+          head-project: head
+          base-flow: flows/tour.yaml
+          head-flow: flows/tour.yaml
+          base-revision: ${{ matrix.replay.base }}
+          head-revision: ${{ matrix.replay.head }}
+          forward: 3000 3100
+          before-flow: node fixture/seed.mjs
+          fail-on-broken: 'false'
+          artifact: ${{ matrix.replay.id }}
+      - name: What the app asked for
+        if: always()
+        run: |
+          curl -s http://localhost:3100/seen || true; echo
+          tail -5 "$RUNNER_TEMP/mock.log"
+          cat "$RUNNER_TEMP/frostline-preview/timings.json" || true
