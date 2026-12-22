@@ -68,6 +68,9 @@ jobs:
         run: |
           gh release download "$SHELL_TAG" -R "$GITHUB_REPOSITORY" -p shell.tgz -D "$RUNNER_TEMP/shell"
           tar -xzf "$RUNNER_TEMP/shell/shell.tgz" -C "$RUNNER_TEMP/shell"
+          # npm's Hermes compiler is x86-64 only; this one is built from the same tag and writes the same bytecode (hermesc.yml)
+          gh release download hermesc-260318099.0.5 -R "$GITHUB_REPOSITORY" -p hermesc.tgz -D "$RUNNER_TEMP/hermesc"
+          tar -xzf "$RUNNER_TEMP/hermesc/hermesc.tgz" -C "$RUNNER_TEMP/hermesc"
       - uses: ./.github/actions/kit
       - name: Point both commits at this runner's servers
         # the backend's address in the test-only sign-in shortcut, the same line on both sides; flags and analytics stay here too
@@ -79,13 +82,14 @@ jobs:
           done
           echo "EXPO_PUBLIC_METRICS_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
           echo "EXPO_PUBLIC_GROWTHBOOK_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
-      - uses: crowd-volt/frostline/preview@23a8c15996e4a7fc0b6bf41911b4c93b012c573c # feat/real-pr-replay
+      - uses: crowd-volt/frostline/preview@23a8c15996e4a7fc0b6bf41911b4c93b012c573c # test/pr-replay
         id: preview
         with:
           install: 'false'
           comment: 'false'
           rn-shell: ${{ runner.temp }}/shell/Bluesky.app
           rn-entry-file: index.ts
+          rn-hermesc: ${{ runner.temp }}/hermesc/hermesc
           base-project: base
           head-project: head
           base-flow: flows/tour.yaml
@@ -96,9 +100,17 @@ jobs:
           before-flow: node fixture/seed.mjs
           fail-on-broken: 'false'
           artifact: ${{ matrix.replay.id }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: captures-${{ matrix.replay.id }}
+          path: |
+            ${{ runner.temp }}/frostline-preview-work/capture-*
+            ${{ runner.temp }}/frostline-preview-work/*.json
+          retention-days: 7
       - name: What the app asked for
         if: always()
         run: |
           curl -s http://localhost:3100/seen || true; echo
-          tail -5 "$RUNNER_TEMP/mock.log"
+          tail -5 "$RUNNER_TEMP/mock.log"; free -m; ps -eo rss,args --sort=-rss | head -8 | cut -c1-150
           cat "$RUNNER_TEMP/frostline-preview/timings.json" || true
