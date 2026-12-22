@@ -78,8 +78,8 @@ jobs:
       - name: JavaScript export
         working-directory: head
         run: |
-          s=$SECONDS; cp .env.example .env; pnpm install --frozen-lockfile 2>&1 | tail -5; echo "pnpm install $((SECONDS-s)) s"; s=$SECONDS
-          mkdir -p "$RUNNER_TEMP/js"; EXPO_PUBLIC_ENV=e2e NODE_ENV=production RN_SRC_EXT=e2e.ts,e2e.tsx pnpm exec expo export:embed --platform ios --dev false --entry-file index.ts --bundle-output "$RUNNER_TEMP/js/main.jsbundle" --assets-dest "$RUNNER_TEMP/js" 2>&1 | tail -8
+          s=$SECONDS; cp .env.example .env; pnpm install --frozen-lockfile 2>&1 | tail -5; pnpm intl:compile; echo "pnpm install $((SECONDS-s)) s"; s=$SECONDS
+          mkdir -p "$RUNNER_TEMP/js"; EXPO_PUBLIC_ENV=e2e NODE_ENV=production RN_SRC_EXT=e2e.ts,e2e.tsx pnpm exec expo export:embed --platform ios --dev false --entry-file index.ts --bundle-output "$RUNNER_TEMP/js/main.jsbundle" --assets-dest "$RUNNER_TEMP/js" 2>&1 | tail -60
           echo "export $((SECONDS-s)) s"; ls -l "$RUNNER_TEMP/js" | head; grep -c e2eSignInAlice "$RUNNER_TEMP/js/main.jsbundle"
       - name: Hermes bytecode under qemu
         working-directory: head

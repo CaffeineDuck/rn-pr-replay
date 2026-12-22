@@ -33,7 +33,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Install JS dependencies
-        run: s=$SECONDS; cp .env.example .env; pnpm install --frozen-lockfile; echo "pnpm install $((SECONDS-s)) s"
+        run: s=$SECONDS; cp .env.example .env; pnpm install --frozen-lockfile; pnpm intl:compile; echo "pnpm install and translations $((SECONDS-s)) s"
       - name: Prebuild and pods
         run: |
           s=$SECONDS; EAS_BUILD_PLATFORM=ios pnpm exec expo prebuild -p ios --no-install; echo "prebuild $((SECONDS-s)) s"
