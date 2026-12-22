@@ -1,0 +1,67 @@
+# The React Native shell: one Release build of the app under test for the arm64 iOS simulator, made on a hosted Mac. The
+# replays put each commit's JavaScript into it on Linux, so this runs once for a run of commits with the same native code.
+# No secrets: no Expo, Sentry or signing account. The app's licence file goes with the build.
+name: shell
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The app's commit
+        required: true
+      runner:
+        default: macos-26
+permissions:
+  contents: write   # the shell goes on a release of this repository
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 180
+    env:
+      EXPO_PUBLIC_ENV: e2e
+      EXPO_NO_TELEMETRY: 1
+      EXPO_NO_GIT_STATUS: 1
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      LANG: en_US.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bluesky-social/social-app
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: package.json
+      - name: Install JS dependencies
+        run: s=$SECONDS; cp .env.example .env; pnpm install --frozen-lockfile; echo "pnpm install $((SECONDS-s)) s"
+      - name: Prebuild and pods
+        run: |
+          s=$SECONDS; EAS_BUILD_PLATFORM=ios npx expo prebuild -p ios --no-install; echo "prebuild $((SECONDS-s)) s"
+          s=$SECONDS; (cd ios && pod install); echo "pod install $((SECONDS-s)) s"
+      - name: Build (Release, arm64 simulator, unsigned)
+        run: |
+          s=$SECONDS; xcodebuild -version; ls ios
+          set -o pipefail
+          NODE_ENV=production RN_SRC_EXT=e2e.ts,e2e.tsx xcodebuild build -workspace ios/Bluesky.xcworkspace -scheme Bluesky \
+            -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO GCC_GENERATE_DEBUGGING_SYMBOLS=NO \
+            -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/xcodebuild.log" 2>&1 ||
+            { grep -nE 'error:|fatal|BUILD FAILED' "$RUNNER_TEMP/xcodebuild.log" | head -40; tail -40 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+          echo "xcodebuild $((SECONDS-s)) s"
+          cp LICENSE "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/LICENSE"
+          tar -C "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator" -czf "$RUNNER_TEMP/shell.tgz" Bluesky.app LICENSE
+          ls -l "$RUNNER_TEMP/shell.tgz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: xcodebuild-log-${{ inputs.runner }}
+          path: ${{ runner.temp }}/xcodebuild.log
+          retention-days: 7
+      - name: Attach it to a release named for the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: shell-${{ inputs.commit }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TAG" --notes "Release build for the arm64 iOS simulator, unsigned. The app's MIT licence is in the archive."
+          gh release upload "$TAG" "$RUNNER_TEMP/shell.tgz" -R "$GITHUB_REPOSITORY" --clobber
