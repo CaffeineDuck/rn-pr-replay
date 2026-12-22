@@ -1,0 +1,124 @@
+# One tour of the app's main screens, signed out and then signed in to the local mock server. The same file runs on every base
+# and every head. It changes nothing on the server except which notifications were seen; the server is reseeded before each run.
+appId: xyz.blueskyweb.app
+name: Tour
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 120000
+- waitForAnimationToEnd
+# signed out
+- tapOn:
+    id: "e2eOpenLoggedOutView"
+- extendedWaitUntil:
+    visible:
+      id: "createAccountButton"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: welcome
+- tapOn: "Sign in"
+- extendedWaitUntil:
+    visible:
+      id: "loginUsernameInput"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: sign-in
+- tapOn: "Forgot password?"
+- extendedWaitUntil:
+    visible:
+      id: "forgotPasswordEmail"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: forgot-password
+# signed in, from a clean start
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 120000
+- waitForAnimationToEnd
+- tapOn:
+    id: "e2eSignInAlice"
+- extendedWaitUntil:
+    visible: "A post with a topic"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: home
+- tapOn: "A post with a topic"
+- extendedWaitUntil:
+    visible: "Write your reply"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: thread
+- tapOn: "Write your reply"
+- extendedWaitUntil:
+    visible:
+      id: "composerPublishBtn"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: reply
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- tapOn:
+    id: "bottomBarHomeBtn"
+- extendedWaitUntil:
+    visible:
+      id: "composeFAB"
+    timeout: 20000
+- waitForAnimationToEnd
+- tapOn:
+    id: "composeFAB"
+- extendedWaitUntil:
+    visible:
+      id: "composerPublishBtn"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: compose
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- tapOn:
+    id: "bottomBarSearchBtn"
+- extendedWaitUntil:
+    visible:
+      id: "searchScreenInput"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: search
+- tapOn:
+    id: "searchScreenInput"
+- inputText: "bo"
+- extendedWaitUntil:
+    visible:
+      id: "searchAutoCompleteResult-bob.test"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: search-typed
+- tapOn:
+    id: "searchAutoCompleteResult-bob.test"
+- extendedWaitUntil:
+    visible:
+      id: "profileView"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: profile
+- tapOn:
+    id: "bottomBarNotificationsBtn"
+- waitForAnimationToEnd
+- takeScreenshot: notifications
+- tapOn:
+    id: "bottomBarProfileBtn"
+- extendedWaitUntil:
+    visible:
+      id: "profileView"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: my-profile
+- tapOn:
+    id: "e2eGotoSettings"
+- extendedWaitUntil:
+    visible: "Appearance"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: settings
