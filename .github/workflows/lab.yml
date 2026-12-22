@@ -62,7 +62,7 @@ jobs:
           package_json_file: head/package.json
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version-file: head/package.json
+          node-version-file: head/.nvmrc
       - name: Mock server
         run: |
           s=$SECONDS; pnpm --dir head/dev-env install --frozen-lockfile > /dev/null; echo "dev-env install $((SECONDS-s)) s"
@@ -74,5 +74,5 @@ jobs:
         working-directory: head
         run: |
           s=$SECONDS; cp .env.example .env; pnpm install --frozen-lockfile 2>&1 | tail -5; echo "pnpm install $((SECONDS-s)) s"; s=$SECONDS
-          mkdir -p "$RUNNER_TEMP/js"; EXPO_PUBLIC_ENV=e2e NODE_ENV=production RN_SRC_EXT=e2e.ts,e2e.tsx npx expo export:embed --platform ios --dev false --entry-file index.ts --bundle-output "$RUNNER_TEMP/js/main.jsbundle" --assets-dest "$RUNNER_TEMP/js" 2>&1 | tail -8
+          mkdir -p "$RUNNER_TEMP/js"; EXPO_PUBLIC_ENV=e2e NODE_ENV=production RN_SRC_EXT=e2e.ts,e2e.tsx pnpm exec expo export:embed --platform ios --dev false --entry-file index.ts --bundle-output "$RUNNER_TEMP/js/main.jsbundle" --assets-dest "$RUNNER_TEMP/js" 2>&1 | tail -8
           echo "export $((SECONDS-s)) s"; ls -l "$RUNNER_TEMP/js" | head; grep -c e2eSignInAlice "$RUNNER_TEMP/js/main.jsbundle"
