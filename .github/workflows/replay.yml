@@ -35,13 +35,10 @@ jobs:
     timeout-minutes: 75
     env:
       SHELL_TAG: shell-e7fde459877f5c3c8406e9872682076a9f609279
-      # the app's own test mode: its sign-in shortcuts, and the backend at http://localhost:3000
+      # the app's own test mode: its sign-in shortcuts, and a mock backend
       EXPO_PUBLIC_ENV: e2e
       RN_SRC_EXT: e2e.ts,e2e.tsx
       EXPO_NO_TELEMETRY: 1
-      # flags and analytics stay on this runner (fixture/flags.mjs)
-      EXPO_PUBLIC_METRICS_API_HOST: http://localhost:3100
-      EXPO_PUBLIC_GROWTHBOOK_API_HOST: http://localhost:3100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,10 +68,22 @@ jobs:
         run: |
           gh release download "$SHELL_TAG" -R "$GITHUB_REPOSITORY" -p shell.tgz -D "$RUNNER_TEMP/shell"
           tar -xzf "$RUNNER_TEMP/shell/shell.tgz" -C "$RUNNER_TEMP/shell"
-      - uses: crowd-volt/frostline/preview@3e630e36356881ad9bc9333f23ddffcc0fa0b5fa # feat/real-pr-replay
+      - uses: ./.github/actions/kit
+      - name: Point both commits at this runner's servers
+        # the backend's address in the test-only sign-in shortcut, the same line on both sides; flags and analytics stay here too
+        run: |
+          for side in base head; do
+            f=$side/src/view/com/testing/TestCtrls.e2e.tsx
+            [[ $(grep -c "'http://localhost:3000'" $f) == 2 ]]
+            sed -i "s#'http://localhost:3000'#'http://$DEVICE_ADDR:3000'#" $f
+          done
+          echo "EXPO_PUBLIC_METRICS_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
+          echo "EXPO_PUBLIC_GROWTHBOOK_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
+      - uses: crowd-volt/frostline/preview@23a8c15996e4a7fc0b6bf41911b4c93b012c573c # feat/real-pr-replay
         id: preview
         with:
-          version: v0.2.0
+          install: 'false'
+          comment: 'false'
           rn-shell: ${{ runner.temp }}/shell/Bluesky.app
           rn-entry-file: index.ts
           base-project: base

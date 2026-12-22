@@ -1,92 +1,42 @@
-# Two proofs before the replays: the app's own localhost reaches this runner, and the app's mock server runs on it.
+# Proofs before the replays. "forward": a small app that asks a server on this runner for an answer, previewed against itself by the
+# whole action.
 name: lab
 on:
   workflow_dispatch:
-    inputs:
-      forward:
-        type: boolean
-        default: true
   pull_request:
     paths: [runs/lab.txt]
 permissions:
   contents: read
 jobs:
   forward:
-    if: github.event_name == 'pull_request' || inputs.forward
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: crowd-volt/frostline
-          ref: feat/real-pr-replay
-          path: fl
-          persist-credentials: false
-      - name: Install Frostline
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FL_TAG: v0.2.0
-          FL_REPOSITORY: crowd-volt/frostline
-          FL_KIT_DIR: ${{ runner.temp }}/kit
-          FL_MAKE_ROOM: 'true'
-        run: bash fl/canon/ci/action/install.sh preflight && bash fl/canon/ci/action/install.sh install
-      - name: An app, a server and a forward
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download frostline-shell -R CaffeineDuck/ignite -p shell.tgz -D "$RUNNER_TEMP"
-          tar -xzf "$RUNNER_TEMP/shell.tgz" -C "$RUNNER_TEMP"
-          node fixture/flags.mjs 3100 &
-          app="$RUNNER_TEMP/HelloWorld.app"
-          frostline app add "$app" --name demo --no-warm > /dev/null
-          export FROSTLINE_DEVICE=pv-lab
-          frostline up demo > "$RUNNER_TEMP/up.json"
-          python3 -I fl/canon/ci/action/forward.py --device pv-lab --ready "$RUNNER_TEMP/ready" 3100 > "$RUNNER_TEMP/forward.log" 2>&1 & pid=$!
-          timeout 90 bash -c 'until [[ -s $0 ]]; do sleep 0.2; done' "$RUNNER_TEMP/ready"; cat "$RUNNER_TEMP/ready"
-          id=$(python3 -I -c 'import plistlib,sys;print(plistlib.load(open(sys.argv[1],"rb"))["CFBundleIdentifier"])' "$app/Info.plist")
-          printf 'appId: %s\n---\n- openLink: http://localhost:3100/before-relaunch\n- waitForAnimationToEnd\n- launchApp:\n    clearState: true\n- waitForAnimationToEnd\n- openLink: http://localhost:3100/after-relaunch\n- waitForAnimationToEnd\n- takeScreenshot: after\n' "$id" > "$RUNNER_TEMP/f.yaml"
-          frostline test flow "$RUNNER_TEMP/f.yaml" --output "$RUNNER_TEMP/flow" | cut -c1-300 || true
-          sleep 3; curl -s http://127.0.0.1:3100/seen; echo
-          kill $pid || true; wait $pid || true; cat "$RUNNER_TEMP/forward.log"
-          for i in 1; do frostline logs 2>/dev/null | tail -20 || true; done; frostline down --wait
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with: { name: lab-forward, path: "${{ runner.temp }}/flow", retention-days: 3 }
-  backend:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: bluesky-social/social-app
-          ref: e7fde459877f5c3c8406e9872682076a9f609279
-          path: head
-          persist-credentials: false
-      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
-        with:
-          package_json_file: head/package.json
+        with: { repository: CaffeineDuck/ignite, path: ignite, persist-credentials: false }
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: 22 }
+      - run: |
+          cp fixture/probe.js ignite/boilerplate/probe.js
+          (cd ignite/boilerplate && npm ci --no-audit --no-fund --loglevel=error)
+          (node fixture/flags.mjs 3100 &)
+      - uses: ./.github/actions/kit
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release download frostline-shell -R CaffeineDuck/ignite -p shell.tgz -D "$RUNNER_TEMP" && tar -xzf "$RUNNER_TEMP/shell.tgz" -C "$RUNNER_TEMP"
+      - run: echo "EXPO_PUBLIC_PROBE=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
+      - uses: crowd-volt/frostline/preview@23a8c15996e4a7fc0b6bf41911b4c93b012c573c # feat/real-pr-replay
         with:
-          node-version-file: head/.nvmrc
-      - name: Mock server
-        run: |
-          s=$SECONDS; pnpm --dir head/dev-env install --frozen-lockfile > /dev/null; echo "dev-env install $((SECONDS-s)) s"
-          (pnpm --dir head/dev-env start > "$RUNNER_TEMP/mock.log" 2>&1 &)
-          timeout 180 bash -c 'until curl -sf http://localhost:1986 > /dev/null; do read -t 1 < /dev/zero || true; done'; echo "mock server up at $((SECONDS-s)) s"
-          node fixture/seed.mjs || tail -40 "$RUNNER_TEMP/mock.log"; node fixture/seed.mjs || true
-          ss -ltnp | grep -E '3000|1986' || true
-      - name: JavaScript export
-        working-directory: head
-        run: |
-          s=$SECONDS; cp .env.example .env; pnpm install --frozen-lockfile 2>&1 | tail -5; pnpm intl:compile; echo "pnpm install $((SECONDS-s)) s"; s=$SECONDS
-          mkdir -p "$RUNNER_TEMP/js"; EXPO_PUBLIC_ENV=e2e NODE_ENV=production RN_SRC_EXT=e2e.ts,e2e.tsx pnpm exec expo export:embed --platform ios --dev false --entry-file index.ts --bundle-output "$RUNNER_TEMP/js/main.jsbundle" --assets-dest "$RUNNER_TEMP/js" 2>&1 | tail -60
-          echo "export $((SECONDS-s)) s"; ls -l "$RUNNER_TEMP/js" | head; grep -c e2eSignInAlice "$RUNNER_TEMP/js/main.jsbundle"
-      - name: Hermes bytecode under qemu
-        working-directory: head
-        run: |
-          sudo apt-get install -y -qq qemu-user-static > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq qemu-user-static > /dev/null; }
-          find node_modules/.pnpm -path '*hermes*' -name hermesc -type f | head
-          h=$(find node_modules/.pnpm -path '*linux64*' -name hermesc -type f | head -1)
-          s=$SECONDS; qemu-x86_64-static "$h" -O -emit-binary -w -out "$RUNNER_TEMP/js/main.hbc" "$RUNNER_TEMP/js/main.jsbundle"; echo "hermesc $((SECONDS-s)) s"; ls -l "$RUNNER_TEMP/js"/main.*
+          install: 'false'
+          rn-shell: ${{ runner.temp }}/HelloWorld.app
+          rn-entry-file: probe.js
+          base-project: ignite/boilerplate
+          head-project: ignite/boilerplate
+          base-flow: flows/probe.yaml
+          head-flow: flows/probe.yaml
+          forward: '3100'
+          before-flow: curl -s -X POST "http://127.0.0.1:3100/before-$FL_SIDE"
+          artifact: lab
+          comment: 'false'
+      - if: always()
+        run: curl -s http://127.0.0.1:3100/seen; echo; cat "$RUNNER_TEMP/frostline-preview-work/forward.log"; cat "$RUNNER_TEMP/frostline-preview/timings.json"

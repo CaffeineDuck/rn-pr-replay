@@ -1,0 +1,27 @@
+# Frostline 0.2.0 from its release, and the address at which the preview's device reaches this runner's ports: 0.2.0 cannot map an
+# app's own localhost, so the app is built for that address (DEVICE_ADDR).
+name: Frostline and the device's address
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with: { path: "${{ runner.temp }}/frostline-kit", key: frostline-kit-v0.2.0 }
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FL_TAG: v0.2.0
+        FL_REPOSITORY: crowd-volt/frostline
+        FL_KIT_DIR: ${{ runner.temp }}/frostline-kit
+        FL_MAKE_ROOM: 'true'
+      run: |
+        s=$SECONDS
+        git clone -q --filter=blob:none --no-checkout https://github.com/crowd-volt/frostline "$RUNNER_TEMP/fl"
+        git -C "$RUNNER_TEMP/fl" checkout -q 23a8c15996e4a7fc0b6bf41911b4c93b012c573c
+        bash "$RUNNER_TEMP/fl/canon/ci/action/install.sh" preflight
+        bash "$RUNNER_TEMP/fl/canon/ci/action/install.sh" install
+        # the device's name, as the preview action makes it
+        device=pv-$(printf '%s' "$RUNNER_NAME-$GITHUB_JOB" | sha1sum | cut -c1-10)
+        addr=$(frostline --device "$device" net status --json | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["address"])')
+        [[ $addr =~ ^127\.[0-9.]+$ ]]
+        echo "DEVICE_ADDR=$addr" >> "$GITHUB_ENV"
+        echo "install $((SECONDS-s)) s; $device reaches this runner at $addr"
