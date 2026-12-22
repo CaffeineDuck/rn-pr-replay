@@ -1,5 +1,6 @@
 // The app's remote feature flags and its analytics sink, on this runner: every `:enable` flag on, every `:disable` flag off,
-// the same for the base and the head. The app is built with these hosts, so no event of a test run leaves the runner.
+// the same for the base and the head. The app is built with these hosts, so no event of a test run leaves the runner. It also
+// answers where the app is, so that the runner's own address does not matter.
 import http from 'node:http'
 import fs from 'node:fs'
 
@@ -15,5 +16,6 @@ http.createServer((req, res) => {
   seen[`${req.method} ${path}`] = (seen[`${req.method} ${path}`] || 0) + 1
   req.resume()
   res.writeHead(200, {'content-type': 'application/json'})
-  res.end(path === '/seen' ? JSON.stringify(seen) : path.includes('/features/') ? answer : '{}')
+  res.end(path === '/seen' ? JSON.stringify(seen) : path.includes('/features/') ? answer :
+    path === '/geolocation' ? '{"countryCode":"NZ","regionCode":"AUK","city":"Auckland"}' : '{}')
 }).listen(Number(port), '127.0.0.1', () => console.log(`flags on ${port}: ${Object.keys(features).length}`))

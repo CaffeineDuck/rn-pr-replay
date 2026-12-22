@@ -55,9 +55,6 @@ jobs:
           for side in base head; do (cd $side && pnpm install --frozen-lockfile > "$RUNNER_TEMP/install-$side.log" 2>&1 && pnpm intl:build >> "$RUNNER_TEMP/install-$side.log" 2>&1) || { tail -30 "$RUNNER_TEMP/install-$side.log"; exit 1; }; done
           pnpm --dir head/dev-env install --frozen-lockfile > /dev/null
           echo "dependencies, both commits: $((SECONDS-s)) s"
-      - name: Keep the runner's location out of it
-        # the app asks a live service where it is, and shows an age check in some regions: runners sit in several of them
-        run: echo '127.0.0.1 ip.bsky.app' | sudo tee -a /etc/hosts; getent hosts ip.bsky.app
       - name: Start the app's mock server and the flag server
         run: |
           s=$SECONDS
@@ -83,6 +80,12 @@ jobs:
             f=$side/src/view/com/testing/TestCtrls.e2e.tsx
             [[ $(grep -c "'http://localhost:3000'" $f) == 2 ]]
             sed -i "s#'http://localhost:3000'#'http://$DEVICE_ADDR:3200'#" $f
+          done
+          # the app asks a live service where it is, and shows an age check in some regions: runners sit in several of them
+          for side in base head; do
+            f=$side/src/env/common.ts
+            [[ $(grep -c '`https://ip.bsky.app`' $f) == 1 ]]
+            sed -i "s#\`https://ip.bsky.app\`#\`http://$DEVICE_ADDR:3100\`#" $f; grep -n "GEOLOCATION_PROD_URL =" $f
           done
           echo "EXPO_PUBLIC_METRICS_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
           echo "EXPO_PUBLIC_GROWTHBOOK_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
