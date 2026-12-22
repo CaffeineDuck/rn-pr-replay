@@ -35,23 +35,22 @@ jobs:
         run: |
           gh release download frostline-shell -R CaffeineDuck/ignite -p shell.tgz -D "$RUNNER_TEMP"
           tar -xzf "$RUNNER_TEMP/shell.tgz" -C "$RUNNER_TEMP"
-          node fixture/flags.mjs 3100 & 
-          echo http://localhost:3100 | sudo tee /etc/frostline/probe-origins
-          sudo chmod 644 /etc/frostline/probe-origins
-          frostline app add "$RUNNER_TEMP/HelloWorld.app" --name demo --no-warm > /dev/null
+          node fixture/flags.mjs 3100 &
+          app="$RUNNER_TEMP/HelloWorld.app"
+          frostline app add "$app" --name demo --no-warm > /dev/null
           export FROSTLINE_DEVICE=pv-lab
-          frostline up demo | tail -c 600; echo
-          echo "== before the forward"; timeout 60 frostline net probe http://localhost:3100/api/features/x || true
+          frostline up demo > "$RUNNER_TEMP/up.json"
           python3 -I fl/canon/ci/action/forward.py --device pv-lab --ready "$RUNNER_TEMP/ready" 3100 > "$RUNNER_TEMP/forward.log" 2>&1 & pid=$!
-          timeout 90 bash -c 'until [[ -s $0 ]]; do read -t 1 < /dev/zero || true; done' "$RUNNER_TEMP/ready"; cat "$RUNNER_TEMP/ready" "$RUNNER_TEMP/forward.log"
-          echo "== with the forward"; timeout 60 frostline net probe http://localhost:3100/api/features/x || true
-          frostline net status || true
-          printf 'appId: com.helloworld\n---\n- launchApp:\n    clearState: true\n- waitForAnimationToEnd\n- takeScreenshot: launch\n' > "$RUNNER_TEMP/f.yaml"
-          id=$(python3 -I -c 'import plistlib,sys;print(plistlib.load(open(sys.argv[1],"rb"))["CFBundleIdentifier"])' "$RUNNER_TEMP/HelloWorld.app/Info.plist"); sed -i "1s/.*/appId: $id/" "$RUNNER_TEMP/f.yaml"
-          frostline test flow "$RUNNER_TEMP/f.yaml" | tail -5 || true
-          echo "== after the flow relaunched the app"; timeout 60 frostline net probe http://localhost:3100/api/features/x || true
-          curl -s http://127.0.0.1:3100/seen; echo
-          kill $pid; wait $pid; cat "$RUNNER_TEMP/forward.log"; frostline down --wait
+          timeout 90 bash -c 'until [[ -s $0 ]]; do sleep 0.2; done' "$RUNNER_TEMP/ready"; cat "$RUNNER_TEMP/ready"
+          id=$(python3 -I -c 'import plistlib,sys;print(plistlib.load(open(sys.argv[1],"rb"))["CFBundleIdentifier"])' "$app/Info.plist")
+          printf 'appId: %s\n---\n- openLink: http://localhost:3100/before-relaunch\n- waitForAnimationToEnd\n- launchApp:\n    clearState: true\n- waitForAnimationToEnd\n- openLink: http://localhost:3100/after-relaunch\n- waitForAnimationToEnd\n- takeScreenshot: after\n' "$id" > "$RUNNER_TEMP/f.yaml"
+          frostline test flow "$RUNNER_TEMP/f.yaml" --output "$RUNNER_TEMP/flow" | cut -c1-300 || true
+          sleep 3; curl -s http://127.0.0.1:3100/seen; echo
+          kill $pid || true; wait $pid || true; cat "$RUNNER_TEMP/forward.log"
+          for i in 1; do frostline logs 2>/dev/null | tail -20 || true; done; frostline down --wait
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: lab-forward, path: "${{ runner.temp }}/flow", retention-days: 3 }
   backend:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
