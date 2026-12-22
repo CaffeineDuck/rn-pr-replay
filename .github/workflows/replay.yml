@@ -60,6 +60,7 @@ jobs:
           s=$SECONDS
           (pnpm --dir head/dev-env start > "$RUNNER_TEMP/mock.log" 2>&1 &)
           (node fixture/flags.mjs 3100 base/src/analytics/features/types.ts head/src/analytics/features/types.ts > "$RUNNER_TEMP/flags.log" 2>&1 &)
+          (node fixture/backend.mjs 3200 3000 > "$RUNNER_TEMP/backend.log" 2>&1 &)
           timeout 180 bash -c 'until curl -sf http://localhost:1986 > /dev/null && curl -sf http://localhost:3100/seen > /dev/null; do sleep 0.5; done'
           echo "servers up in $((SECONDS-s)) s"; cat "$RUNNER_TEMP/flags.log"
       - name: Get the React Native shell
@@ -78,11 +79,11 @@ jobs:
           for side in base head; do
             f=$side/src/view/com/testing/TestCtrls.e2e.tsx
             [[ $(grep -c "'http://localhost:3000'" $f) == 2 ]]
-            sed -i "s#'http://localhost:3000'#'http://$DEVICE_ADDR:3000'#" $f
+            sed -i "s#'http://localhost:3000'#'http://$DEVICE_ADDR:3200'#" $f
           done
           echo "EXPO_PUBLIC_METRICS_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
           echo "EXPO_PUBLIC_GROWTHBOOK_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
-      - uses: crowd-volt/frostline/preview@707a7deefca7209a1325593679df2cb531c0a60c # test/pr-replay
+      - uses: crowd-volt/frostline/preview@53ad90c88587e425164ec1f29ee848bbb1d5f5ec # test/pr-replay
         id: preview
         with:
           install: 'false'
@@ -96,7 +97,7 @@ jobs:
           head-flow: flows/tour.yaml
           base-revision: ${{ matrix.replay.base }}
           head-revision: ${{ matrix.replay.head }}
-          forward: 3000 3100
+          forward: 3200 3100
           before-flow: node fixture/seed.mjs
           fail-on-broken: 'false'
           artifact: ${{ matrix.replay.id }}
@@ -111,6 +112,6 @@ jobs:
       - name: What the app asked for
         if: always()
         run: |
-          curl -s http://localhost:3100/seen || true; echo
+          curl -s http://localhost:3100/seen || true; echo; curl -s http://localhost:3200/seen || true; echo
           tail -5 "$RUNNER_TEMP/mock.log"; free -m; ps -eo rss,args --sort=-rss | head -8 | cut -c1-150
           cat "$RUNNER_TEMP/frostline-preview/timings.json" || true

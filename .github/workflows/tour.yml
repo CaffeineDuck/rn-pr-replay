@@ -1,0 +1,82 @@
+# The flow in parts, on one build: every screen's steps are tried in one job.
+name: tour
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [runs/tour.txt]
+permissions:
+  contents: read
+jobs:
+  tour:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      SHELL_TAG: shell-e7fde459877f5c3c8406e9872682076a9f609279
+      # the app's own test mode: its sign-in shortcuts, and a mock backend
+      EXPO_PUBLIC_ENV: e2e
+      RN_SRC_EXT: e2e.ts,e2e.tsx
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: bluesky-social/social-app, ref: "e7fde459877f5c3c8406e9872682076a9f609279", path: head, persist-credentials: false }
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version-file: head/.nvmrc }
+      - name: Install both commits' JavaScript dependencies
+        run: |
+          s=$SECONDS
+          for side in head; do (cd $side && pnpm install --frozen-lockfile > "$RUNNER_TEMP/install-$side.log" 2>&1 && pnpm intl:compile >> "$RUNNER_TEMP/install-$side.log" 2>&1) || { tail -30 "$RUNNER_TEMP/install-$side.log"; exit 1; }; done
+          pnpm --dir head/dev-env install --frozen-lockfile > /dev/null
+          echo "dependencies, both commits: $((SECONDS-s)) s"
+      - name: Start the app's mock server and the flag server
+        run: |
+          s=$SECONDS
+          (pnpm --dir head/dev-env start > "$RUNNER_TEMP/mock.log" 2>&1 &)
+          (node fixture/flags.mjs 3100 head/src/analytics/features/types.ts > "$RUNNER_TEMP/flags.log" 2>&1 &)
+          (node fixture/backend.mjs 3200 3000 > "$RUNNER_TEMP/backend.log" 2>&1 &)
+          timeout 180 bash -c 'until curl -sf http://localhost:1986 > /dev/null && curl -sf http://localhost:3100/seen > /dev/null; do sleep 0.5; done'
+          echo "servers up in $((SECONDS-s)) s"; cat "$RUNNER_TEMP/flags.log"
+      - name: Get the React Native shell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$SHELL_TAG" -R "$GITHUB_REPOSITORY" -p shell.tgz -D "$RUNNER_TEMP/shell"
+          tar -xzf "$RUNNER_TEMP/shell/shell.tgz" -C "$RUNNER_TEMP/shell"
+          # npm's Hermes compiler is x86-64 only; this one is built from the same tag and writes the same bytecode (hermesc.yml)
+          gh release download hermesc-260318099.0.5 -R "$GITHUB_REPOSITORY" -p hermesc.tgz -D "$RUNNER_TEMP/hermesc"
+          tar -xzf "$RUNNER_TEMP/hermesc/hermesc.tgz" -C "$RUNNER_TEMP/hermesc"
+      - uses: ./.github/actions/kit
+      - name: Point both commits at this runner's servers
+        # the backend's address in the test-only sign-in shortcut, the same line on both sides; flags and analytics stay here too
+        run: |
+          for side in head; do
+            f=$side/src/view/com/testing/TestCtrls.e2e.tsx
+            [[ $(grep -c "'http://localhost:3000'" $f) == 2 ]]
+            sed -i "s#'http://localhost:3000'#'http://$DEVICE_ADDR:3200'#" $f
+          done
+          echo "EXPO_PUBLIC_METRICS_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
+          echo "EXPO_PUBLIC_GROWTHBOOK_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
+      - name: The flow, in parts
+        run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1 || true
+          export FROSTLINE_DEVICE=pv-$(printf '%s' "$RUNNER_NAME-$GITHUB_JOB" | sha1sum | cut -c1-10)
+          W="$RUNNER_TEMP/tour"; mkdir -p "$W"
+          frostline up settings > /dev/null; frostline down --wait > /dev/null
+          frostline rn push --shell "$RUNNER_TEMP/shell/Bluesky.app" --project head --entry-file index.ts --hermesc "$RUNNER_TEMP/hermesc/hermesc" --out "$W/Bluesky.app" --json | tail -1 | cut -c1-300
+          frostline app add "$W/Bluesky.app" --name tour --no-warm > /dev/null
+          s=$SECONDS; frostline wait --for cache-ready --timeout 900 | cut -c1-200; echo "cache wait $((SECONDS-s)) s"
+          frostline up tour --minutes 40 > "$W/up.json"; python3 -I "$RUNNER_TEMP/fl/canon/ci/action/forward.py" --device "$FROSTLINE_DEVICE" --ready "$W/ready" 3200 3100 > "$W/forward.log" 2>&1 &
+          timeout 400 bash -c 'until [[ -s $0 ]]; do sleep 1; done' "$W/ready"; cat "$W/ready"
+          node fixture/seed.mjs
+          for f in $(python3 fixture/split.py flows/tour.yaml "$W/flows"); do
+            s=$SECONDS; frostline test flow "$W/flows/$f.yaml" --observe --output "$W/$f" > "$W/$f.json" 2> "$W/$f.steps" && r=ok || r=BROKE
+            echo "$f $r $((SECONDS-s)) s: $(grep -E '"status": "failed"' "$W/$f.steps" | cut -c1-300 | head -1)"
+            frostline look --out "$W/$f.png" > "$W/$f.look.json" 2>&1 || true
+          done
+          free -m | head -2; curl -s http://localhost:3200/seen
+          rm -rf "$W/Bluesky.app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: tour, path: "${{ runner.temp }}/tour", retention-days: 5 }
