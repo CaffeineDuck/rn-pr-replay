@@ -1,18 +1,15 @@
-# Does a hosted macOS runner start for this account? One tiny job per label; nothing else runs.
+# Does a hosted macOS runner start for this account, and which Xcode does it have? One tiny job; nothing else runs.
 name: mac-probe
 on:
   workflow_dispatch:
-  push:
-    paths: [.github/workflows/mac-probe.yml]
+    inputs:
+      runner:
+        default: macos-27
 permissions:
   contents: read
 jobs:
   probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26, macos-15]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     steps:
-      - run: sw_vers; xcodebuild -version; sysctl -n hw.ncpu hw.memsize; df -h / | tail -1; ls -d /Applications/Xcode*.app
+      - run: sw_vers; xcodebuild -version; sysctl -n hw.ncpu hw.memsize; df -h / | tail -1; ls -d /Applications/Xcode*.app; which ccache pnpm pod
