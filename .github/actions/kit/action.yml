@@ -16,7 +16,7 @@ runs:
       run: |
         s=$SECONDS
         git clone -q --filter=blob:none --no-checkout https://github.com/crowd-volt/frostline "$RUNNER_TEMP/fl"
-        git -C "$RUNNER_TEMP/fl" checkout -q 23a8c15996e4a7fc0b6bf41911b4c93b012c573c
+        git -C "$RUNNER_TEMP/fl" checkout -q 707a7deefca7209a1325593679df2cb531c0a60c
         bash "$RUNNER_TEMP/fl/canon/ci/action/install.sh" preflight
         bash "$RUNNER_TEMP/fl/canon/ci/action/install.sh" install
         # the device's name, as the preview action makes it

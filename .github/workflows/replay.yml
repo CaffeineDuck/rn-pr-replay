@@ -82,7 +82,7 @@ jobs:
           done
           echo "EXPO_PUBLIC_METRICS_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
           echo "EXPO_PUBLIC_GROWTHBOOK_API_HOST=http://$DEVICE_ADDR:3100" >> "$GITHUB_ENV"
-      - uses: crowd-volt/frostline/preview@23a8c15996e4a7fc0b6bf41911b4c93b012c573c # test/pr-replay
+      - uses: crowd-volt/frostline/preview@707a7deefca7209a1325593679df2cb531c0a60c # test/pr-replay
         id: preview
         with:
           install: 'false'
