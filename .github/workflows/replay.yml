@@ -7,6 +7,8 @@ on:
       only:
         description: Replay ids, separated by spaces (default all)
         default: ''
+  pull_request:
+    paths: [runs/replay.txt]      # a run asked for by a commit: the ids to replay, separated by spaces (empty: all)
 permissions:
   contents: read
 jobs:
@@ -19,7 +21,9 @@ jobs:
       - id: list
         env:
           ONLY: ${{ inputs.only }}
-        run: echo "replays=$(jq -c --arg only "$ONLY" '($only | split(" ") | map(select(. != ""))) as $o | map(select(($o | length) == 0 or (.id | IN($o[]))))' replays.json)" >> "$GITHUB_OUTPUT"
+        run: |
+          [[ $GITHUB_EVENT_NAME != pull_request ]] || ONLY=$(tail -1 runs/replay.txt | cut -d: -f2-)
+          echo "replays=$(jq -c --arg only "$ONLY" '($only | split(" ") | map(select(. != ""))) as $o | map(select(($o | length) == 0 or (.id | IN($o[]))))' replays.json)" >> "$GITHUB_OUTPUT"
   replay:
     needs: plan
     strategy:

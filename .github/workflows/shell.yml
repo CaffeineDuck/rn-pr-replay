@@ -10,11 +10,26 @@ on:
         required: true
       runner:
         default: macos-26
+  pull_request:
+    paths: [runs/shell.txt]       # its last line: RUNNER COMMIT
 permissions:
   contents: write   # the shell goes on a release of this repository
 jobs:
+  plan:
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      runner: ${{ steps.read.outputs.runner }}
+      commit: ${{ steps.read.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: read
+        env: { RUNNER_IN: "${{ inputs.runner }}", COMMIT_IN: "${{ inputs.commit }}" }
+        run: |
+          read -r runner commit <<< "$(tail -1 runs/shell.txt)"
+          echo "runner=${RUNNER_IN:-$runner}" >> "$GITHUB_OUTPUT"; echo "commit=${COMMIT_IN:-$commit}" >> "$GITHUB_OUTPUT"
   build:
-    runs-on: ${{ inputs.runner }}
+    needs: plan
+    runs-on: ${{ needs.plan.outputs.runner }}
     timeout-minutes: 180
     env:
       EXPO_PUBLIC_ENV: e2e
@@ -26,7 +41,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bluesky-social/social-app
-          ref: ${{ inputs.commit }}
+          ref: ${{ needs.plan.outputs.commit }}
           persist-credentials: false
       - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -54,13 +69,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: xcodebuild-log-${{ inputs.runner }}
+          name: xcodebuild-log-${{ needs.plan.outputs.runner }}
           path: ${{ runner.temp }}/xcodebuild.log
           retention-days: 7
       - name: Attach it to a release named for the commit
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: shell-${{ inputs.commit }}
+          TAG: shell-${{ needs.plan.outputs.commit }}
         run: |
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TAG" --notes "Release build for the arm64 iOS simulator, unsigned. The app's MIT licence is in the archive."

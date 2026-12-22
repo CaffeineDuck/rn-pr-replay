@@ -6,11 +6,13 @@ on:
       forward:
         type: boolean
         default: true
+  pull_request:
+    paths: [runs/lab.txt]
 permissions:
   contents: read
 jobs:
   forward:
-    if: inputs.forward
+    if: github.event_name == 'pull_request' || inputs.forward
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps:
