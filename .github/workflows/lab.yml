@@ -1,10 +1,16 @@
 # Two proofs before the replays: the app's own localhost reaches this runner, and the app's mock server runs on it.
 name: lab
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      forward:
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
   forward:
+    if: inputs.forward
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps:
@@ -76,3 +82,10 @@ jobs:
           s=$SECONDS; cp .env.example .env; pnpm install --frozen-lockfile 2>&1 | tail -5; echo "pnpm install $((SECONDS-s)) s"; s=$SECONDS
           mkdir -p "$RUNNER_TEMP/js"; EXPO_PUBLIC_ENV=e2e NODE_ENV=production RN_SRC_EXT=e2e.ts,e2e.tsx pnpm exec expo export:embed --platform ios --dev false --entry-file index.ts --bundle-output "$RUNNER_TEMP/js/main.jsbundle" --assets-dest "$RUNNER_TEMP/js" 2>&1 | tail -8
           echo "export $((SECONDS-s)) s"; ls -l "$RUNNER_TEMP/js" | head; grep -c e2eSignInAlice "$RUNNER_TEMP/js/main.jsbundle"
+      - name: Hermes bytecode under qemu
+        working-directory: head
+        run: |
+          sudo apt-get install -y -qq qemu-user-static > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq qemu-user-static > /dev/null; }
+          find node_modules/.pnpm -path '*hermes*' -name hermesc -type f | head
+          h=$(find node_modules/.pnpm -path '*linux64*' -name hermesc -type f | head -1)
+          s=$SECONDS; qemu-x86_64-static "$h" -O -emit-binary -w -out "$RUNNER_TEMP/js/main.hbc" "$RUNNER_TEMP/js/main.jsbundle"; echo "hermesc $((SECONDS-s)) s"; ls -l "$RUNNER_TEMP/js"/main.*
